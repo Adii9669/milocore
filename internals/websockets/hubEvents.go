@@ -85,6 +85,14 @@ func (h *Hub) sendMessageStatus(userID, msgID uuid.UUID, status string) {
 	h.roomAction <- func() { h.routeMessageStatus(userID, msgID, status) }
 }
 
+func (h *Hub) PublishDMReads(sender uuid.UUID, messages []uuid.UUID) {
+	h.roomAction <- func() {
+		for _, messageID := range messages {
+			h.routeMessageStatus(sender, messageID, "read")
+		}
+	}
+}
+
 func (h *Hub) routeMessageStatus(userID, msgID uuid.UUID, status string) {
 
 	clients, ok := h.users[userID]

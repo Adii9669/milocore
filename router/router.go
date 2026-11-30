@@ -164,6 +164,7 @@ func SetUpRouter(app *app.App) http.Handler {
 		r.Get("/chats/channel/{channelId}", chathistoryHandler.GetChannelHistory)
 		r.Put("/chats/channel/{channelId}/read", chathistory.UpdateChannelReadMarker(chathistory.SummaryRepository{DB: app.DB}))
 		r.Get("/chats/dm/{userId}", chathistoryHandler.GetDmHistory)
+		r.Put("/chats/dm/{userId}/read", chathistory.UpdateDMReadMarker(chathistory.SummaryRepository{DB: app.DB}, app.Hub.PublishDMReads))
 
 		// r.Poat
 		// WebSocket
