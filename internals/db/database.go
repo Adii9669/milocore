@@ -25,8 +25,8 @@ func ConnectToDB() *gorm.DB {
 	// -- ConnectToDB Database ------
 	var err error
 	DB, err = gorm.Open(postgres.New(postgres.Config{
-		DSN: dbe,
-		// PreferSimpleProtocol: true,
+		DSN:                  dbe,
+		PreferSimpleProtocol: true,
 	}), &gorm.Config{})
 	if err != nil {
 		log.Fatal("Failed to Connect to the DATABASE")
