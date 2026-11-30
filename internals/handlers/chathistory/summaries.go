@@ -3,6 +3,7 @@ package chathistory
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"net/http"
 	"time"
 
@@ -96,6 +97,7 @@ func ListSummaries(store SummaryStore) http.HandlerFunc {
 		}
 		summaries, err := store.List(r.Context(), user)
 		if err != nil {
+			log.Printf("List conversation summaries: %v", err)
 			http.Error(w, "conversation summaries unavailable", http.StatusServiceUnavailable)
 			return
 		}

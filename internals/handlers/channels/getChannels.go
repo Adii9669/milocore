@@ -4,7 +4,7 @@ import (
 	"chat-server/internals/middleware"
 	"chat-server/internals/utils"
 
-	// "log"
+	"log"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -24,7 +24,8 @@ func (h *ChannelHandler) GetChannels(w http.ResponseWriter, r *http.Request) {
 
 	response, err := h.channelService.GetChannels(ctx, userID)
 	if err != nil {
-		http.Error(w, "Failed to retrive the Channel", http.StatusUnauthorized)
+		log.Printf("List channels: %v", err)
+		http.Error(w, "Channels are temporarily unavailable. Try again.", http.StatusServiceUnavailable)
 		return
 	}
 
