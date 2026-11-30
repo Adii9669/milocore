@@ -23,7 +23,7 @@ func IsValidPlanStatus(status string) bool {
 }
 
 type Plan struct {
-	ID           uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()" json:"id"`
+	ID           uuid.UUID  `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()" json:"id"`
 	Title        string     `gorm:"size:200;not null;check:chk_plans_title_nonblank,length(btrim(title)) > 0" json:"title"`
 	Description  *string    `gorm:"type:text" json:"description,omitempty"`
 	CreatorID    uuid.UUID  `gorm:"type:uuid;not null;index" json:"creatorId"`

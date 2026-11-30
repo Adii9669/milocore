@@ -16,7 +16,7 @@ const (
 
 // channel
 type Channel struct {
-	ID          uuid.UUID `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	ID          uuid.UUID `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`
 	Name        string    `gorm:"size:100;not null"`
 	Description string    `gorm:"type:text"`
 	IconURL     string    `gorm:"type:varchar(255)"`

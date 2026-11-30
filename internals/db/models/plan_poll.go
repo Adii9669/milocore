@@ -8,7 +8,7 @@ import (
 
 // PlanPoll provides a single question poll associated with a plan.
 type PlanPoll struct {
-	ID        uuid.UUID        `gorm:"type:uuid;primaryKey;default:gen_random_uuid()" json:"id"`
+	ID        uuid.UUID        `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()" json:"id"`
 	PlanID    uuid.UUID        `gorm:"type:uuid;not null;uniqueIndex" json:"planId"`
 	Question  string           `gorm:"size:240;not null;check:chk_plan_polls_question,length(btrim(question)) > 0" json:"question"`
 	CreatedAt time.Time        `json:"createdAt"`
@@ -18,7 +18,7 @@ type PlanPoll struct {
 }
 
 type PlanPollOption struct {
-	ID        uuid.UUID      `gorm:"type:uuid;primaryKey;default:gen_random_uuid()" json:"id"`
+	ID        uuid.UUID      `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()" json:"id"`
 	PollID    uuid.UUID      `gorm:"type:uuid;not null;index;check:chk_plan_poll_options_text,length(btrim(text)) > 0" json:"pollId"`
 	Text      string         `gorm:"size:200;not null" json:"text"`
 	CreatedAt time.Time      `json:"createdAt"`

@@ -7,7 +7,7 @@ import (
 )
 
 type Conversation struct {
-	ID string `gorm:"type:uuid;primaryKey;default:gen_random_uuid()" json:"id"`
+	ID string `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()" json:"id"`
 	// "dm" | "group" | "channel_link"(optional) optional display name (for group DMs); for 1:1 can be null
 
 	Type          string    `gorm:"size:30;not null;default:'dm'" json:"type"`
@@ -20,7 +20,7 @@ type Conversation struct {
 }
 
 type ConversationMember struct {
-	ID             string `gorm:"type:uuid;primaryKey;default:gen_random_uuid()" json:"id"`
+	ID             string `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()" json:"id"`
 	ConversationID string `gorm:"type:uuid;not null;index:idx_conv_member_conv" json:"conversation_id"`
 	UserID         string `gorm:"type:uuid;not null;index:idx_conv_member_user" json:"user_id"`
 	// unread counter for that user in that conversation

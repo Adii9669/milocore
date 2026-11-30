@@ -7,7 +7,7 @@ import (
 )
 
 type User struct {
-	ID           uuid.UUID `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	ID           uuid.UUID `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`
 	Name         string    `gorm:"uniqueIndex;not null"`
 	PasswordHash *string
 	Email        string `gorm:"uniqueIndex;not null"`
@@ -49,7 +49,7 @@ type Account struct {
 }
 
 type Session struct {
-	ID               uuid.UUID `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	ID               uuid.UUID `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`
 	UserID           uuid.UUID `gorm:"type:uuid;not null;index"`
 	RefreshTokenHash string    `gorm:"not null"`
 	ExpiresAt        time.Time `gorm:"not null"`

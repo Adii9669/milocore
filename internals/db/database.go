@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 )
 
+// CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 var DB *gorm.DB
 
 func ConnectToDB() *gorm.DB {
