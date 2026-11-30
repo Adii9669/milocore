@@ -17,7 +17,7 @@ const (
 )
 
 type Message struct {
-	ID   uuid.UUID   `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`
+	ID   uuid.UUID   `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
 	Type MessageType `gorm:"type:varchar(20);not null;default:'text';index"`
 
 	Sender     User       `gorm:"foreignKey:SenderID;references:ID;constraint:OnDelete:CASCADE"`

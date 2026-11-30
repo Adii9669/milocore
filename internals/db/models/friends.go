@@ -7,7 +7,7 @@ import (
 )
 
 type Friend struct {
-	ID         uuid.UUID `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()"`
+	ID         uuid.UUID `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
 	UserLowID  uuid.UUID `gorm:"uniqueIndex:idx_pair;index"`
 	UserHighID uuid.UUID `gorm:"uniqueIndex:idx_pair;index"`
 
