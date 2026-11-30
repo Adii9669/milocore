@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,26 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
+
+func TestHistorySelectsExistingMessageColumnsAndPublicSenderFields(t *testing.T) {
+	db, err := gorm.Open(postgres.Open("host=localhost user=unused dbname=unused"), &gorm.Config{
+		DisableAutomaticPing: true,
+		DryRun:               true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := messageRepository{db: db}
+	query := repo.messageHistory(context.Background()).Find(&[]models.Message{})
+	if query.Error != nil {
+		t.Fatal(query.Error)
+	}
+	projection, _, _ := strings.Cut(query.Statement.SQL.String(), " FROM ")
+	want := `SELECT messages.*,"Sender"."id" AS "Sender__id","Sender"."name" AS "Sender__name"`
+	if projection != want {
+		t.Fatalf("unexpected history projection: %s", projection)
+	}
+}
 
 func TestHistoryCursorBuildsTupleBoundaryForEqualTimestamps(t *testing.T) {
 	db, err := gorm.Open(postgres.Open("host=localhost user=unused dbname=unused"), &gorm.Config{

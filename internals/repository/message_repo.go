@@ -65,6 +65,12 @@ type messageRepository struct {
 	db *gorm.DB
 }
 
+func (r *messageRepository) messageHistory(ctx context.Context) *gorm.DB {
+	return r.db.WithContext(ctx).
+		Select("messages.*").
+		Joins("Sender", r.db.Select("id", "name"))
+}
+
 // constructor
 func NewMessageRepository(db *gorm.DB) MessageRepository {
 	return &messageRepository{db: db}
@@ -93,9 +99,7 @@ func (r *messageRepository) GetChannelMessageHistory(
 
 	// Joins("Sender") makes GORM load the sender in the same SQL statement.
 	// The old Preload("Sender") did a second round trip for every page.
-	query := r.db.
-		WithContext(ctx).
-		Joins("Sender").
+	query := r.messageHistory(ctx).
 		Where("messages.channel_id = ?", channelID)
 
 	query = beforeHistoryCursor(query, cursor)
@@ -130,9 +134,7 @@ func (r *messageRepository) GetDmMessageHistory(
 ) ([]models.Message, error) {
 	var messages []models.Message
 
-	query := r.db.
-		WithContext(ctx).
-		Joins("Sender").
+	query := r.messageHistory(ctx).
 		Where(
 			"((messages.sender_id = ? AND messages.receiver_id = ?) OR (messages.sender_id = ? AND messages.receiver_id = ?))",
 			userA, userB,
@@ -206,7 +208,7 @@ func (r *messageRepository) DeleteMessage(ctx context.Context, messageID uuid.UU
 
 func (r *messageRepository) GetDmMessageHistoryForUser(ctx context.Context, userA, userB, currentUser uuid.UUID, limit int, cursor *HistoryCursor) ([]models.Message, error) {
 	var messages []models.Message
-	query := r.db.WithContext(ctx).Joins("Sender").Where(
+	query := r.messageHistory(ctx).Where(
 		"((messages.sender_id = ? AND messages.receiver_id = ?) OR (messages.sender_id = ? AND messages.receiver_id = ?)) AND NOT EXISTS (SELECT 1 FROM message_user_deletions mud WHERE mud.message_id = messages.id AND mud.user_id = ?)",
 		userA, userB, userB, userA, currentUser,
 	)
@@ -227,8 +229,7 @@ func (r *messageRepository) GetChannelMessageHistoryForUser(ctx context.Context,
 	//   - sender joined through users
 	//   - membership enforced by joining channel_members
 	//   - per-user deleted messages excluded with NOT EXISTS
-	query := r.db.WithContext(ctx).
-		Joins("Sender").
+	query := r.messageHistory(ctx).
 		Joins("JOIN channel_members AS cm ON cm.channel_id = messages.channel_id AND cm.user_id = ?", currentUser).
 		Where("messages.channel_id = ?", channelID).
 		Where("NOT EXISTS (SELECT 1 FROM message_user_deletions mud WHERE mud.message_id = messages.id AND mud.user_id = ?)", currentUser)
