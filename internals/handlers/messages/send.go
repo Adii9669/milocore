@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 )
@@ -39,6 +40,7 @@ func (h *Handler) Send(w http.ResponseWriter, r *http.Request) {
 
 	event, err := h.service.HandleIncomingMessage(r.Context(), userID, input)
 	if err != nil {
+		log.Printf("Save message: %v", err)
 		http.Error(w, "Onechat could not send this message", http.StatusBadRequest)
 		return
 	}
