@@ -6,6 +6,7 @@ import (
 	"chat-server/internals/transport/dto"
 	"chat-server/internals/utils"
 	"errors"
+	"log"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -44,6 +45,11 @@ func (h *Handler) GetChannelHistory(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, services.ErrChatAccessDenied) {
 			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if errors.Is(err, services.ErrChatHistoryUnavailable) {
+			log.Printf("Load channel history: %v", err)
+			http.Error(w, "channel history is temporarily unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		http.Error(w, err.Error(), http.StatusBadRequest)

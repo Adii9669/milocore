@@ -2,7 +2,10 @@ package chathistory
 
 import (
 	"chat-server/internals/middleware"
+	"chat-server/internals/services"
 	"chat-server/internals/utils"
+	"errors"
+	"log"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -39,6 +42,11 @@ func (h *Handler) GetDmHistory(w http.ResponseWriter, r *http.Request) {
 		cursor,
 	)
 	if err != nil {
+		if errors.Is(err, services.ErrChatHistoryUnavailable) {
+			log.Printf("Load DM history: %v", err)
+			http.Error(w, "direct message history is temporarily unavailable", http.StatusServiceUnavailable)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}

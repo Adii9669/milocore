@@ -7,6 +7,7 @@ import (
 	"chat-server/internals/transport/mapper"
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/google/uuid"
 )
@@ -14,6 +15,7 @@ import (
 // ErrChatAccessDenied means the authenticated user is not allowed to read the
 // requested conversation. Handlers map this to HTTP 403.
 var ErrChatAccessDenied = errors.New("chat access denied")
+var ErrChatHistoryUnavailable = errors.New("chat history unavailable")
 
 type ChatHistroyService interface {
 	ChannelHistory(
@@ -65,7 +67,7 @@ func (s *chathistroyservice) ChannelHistory(
 		if errors.Is(err, repository.ErrChannelAccessDenied) {
 			return nil, ErrChatAccessDenied
 		}
-		return nil, errors.New("Failed to get channel Histroy")
+		return nil, fmt.Errorf("%w: %w", ErrChatHistoryUnavailable, err)
 	}
 
 	var responses []dto.MessageResponse
@@ -105,7 +107,7 @@ func (s *chathistroyservice) DmHistory(
 		messages, err = s.messageRepo.GetDmMessageHistory(ctx, userA, userB, limit, cursor)
 	}
 	if err != nil {
-		return nil, errors.New("Failed to get Histroy")
+		return nil, fmt.Errorf("%w: %w", ErrChatHistoryUnavailable, err)
 	}
 
 	//creating a slice to change all the models into dto
