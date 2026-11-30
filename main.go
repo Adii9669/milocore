@@ -12,15 +12,13 @@ import (
 	"chat-server/internals/config"
 	"chat-server/internals/db"
 	"chat-server/internals/repository"
-	"chat-server/internals/utils"
 	"chat-server/internals/websockets"
 	"chat-server/router"
 )
 
-func StartCleanupScheduler(sessions repository.SessionRepository) {
+func StartSessionCleanupScheduler(sessions repository.SessionRepository) {
 	go func() {
 		for {
-			utils.CleanupUnverifiedUsers()
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			if err := sessions.DeleteExpired(ctx); err != nil {
 				log.Print("expired sessions could not be cleaned up")
@@ -52,8 +50,8 @@ func main() {
 	//connecting to the database
 	database := db.ConnectToDB()
 
-	//3.clean UP This is the use case of the go function to achive concurrency
-	StartCleanupScheduler(repository.NewSessionRepository(database))
+	// Unverified users can sign in, so cleanup only removes expired sessions.
+	StartSessionCleanupScheduler(repository.NewSessionRepository(database))
 
 	//4. Create a websockets instance and run it
 	hub := websockets.NewHub()
