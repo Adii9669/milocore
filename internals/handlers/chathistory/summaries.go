@@ -46,14 +46,14 @@ WITH my_channels AS (
 	LEFT JOIN LATERAL (
 		SELECT m.created_at, LEFT(COALESCE(NULLIF(m.content, ''), m.file_name, ''), 280) AS preview
 		FROM messages m
-		WHERE m.channel_id = c.id AND NOT EXISTS (
+		WHERE m.channel_id = c.id AND m.deleted_at IS NULL AND NOT EXISTS (
 			SELECT 1 FROM message_user_deletions d WHERE d.message_id = m.id AND d.user_id = @user
 		)
 		ORDER BY m.created_at DESC, m.id DESC LIMIT 1
 	) latest ON TRUE
 	CROSS JOIN LATERAL (
 		SELECT count(*) AS total FROM messages m
-		WHERE m.channel_id = c.id AND m.sender_id <> @user
+		WHERE m.channel_id = c.id AND m.deleted_at IS NULL AND m.sender_id <> @user
 		AND m.created_at >= c.joined_at
 		AND (c.last_read_at IS NULL OR (m.created_at, m.id) > (c.last_read_at, c.last_read_message_id))
 		AND NOT EXISTS (
@@ -66,7 +66,7 @@ WITH my_channels AS (
 	LEFT JOIN LATERAL (
 		SELECT m.created_at, LEFT(COALESCE(NULLIF(m.content, ''), m.file_name, ''), 280) AS preview
 		FROM messages m
-		WHERE m.channel_id IS NULL AND (
+		WHERE m.channel_id IS NULL AND m.deleted_at IS NULL AND (
 			(m.sender_id = @user AND m.receiver_id = c.id)
 			OR (m.sender_id = c.id AND m.receiver_id = @user)
 		) AND NOT EXISTS (
@@ -76,7 +76,7 @@ WITH my_channels AS (
 	) latest ON TRUE
 	CROSS JOIN LATERAL (
 		SELECT count(*) AS total FROM messages m
-		WHERE m.sender_id = c.id AND m.receiver_id = @user AND m.channel_id IS NULL AND m.read = false
+		WHERE m.sender_id = c.id AND m.receiver_id = @user AND m.channel_id IS NULL AND m.deleted_at IS NULL AND m.read = false
 		AND NOT EXISTS (
 			SELECT 1 FROM message_user_deletions d WHERE d.message_id = m.id AND d.user_id = @user
 		)

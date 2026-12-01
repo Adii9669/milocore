@@ -10,7 +10,9 @@ import (
 func ToDMMessageResponse(msg *models.Message, currentUser uuid.UUID) dto.MessageResponse {
 	isMine := msg.SenderID == currentUser
 	content := ""
-	if msg.Content != nil {
+	if msg.DeletedAt != nil {
+		content = "This message was deleted"
+	} else if msg.Content != nil {
 		content = *msg.Content
 	}
 	fileURL, previewURL := "", ""
@@ -25,13 +27,17 @@ func ToDMMessageResponse(msg *models.Message, currentUser uuid.UUID) dto.Message
 		status = "delivered"
 	}
 	return dto.MessageResponse{
-		ID:        msg.ID.String(),
-		Type:      "dm",
-		Content:   content,
-		IsMine:    &isMine,
-		Status:    status,
-		CreatedAt: msg.CreatedAt,
-		FileURL:   optionalString(fileURL), FilePreviewURL: optionalString(previewURL), FileName: msg.FileName, FileSize: msg.FileSize, MimeType: msg.MimeType,
+		ID:               msg.ID.String(),
+		Type:             "dm",
+		Content:          content,
+		IsMine:           &isMine,
+		Status:           status,
+		CreatedAt:        msg.CreatedAt,
+		ReplyToID:        msg.ReplyToID,
+		EditedAt:         msg.EditedAt,
+		DeletedAt:        msg.DeletedAt,
+		RemovalRequested: isMine && msg.RemovalRequestedAt != nil,
+		FileURL:          optionalString(fileURL), FilePreviewURL: optionalString(previewURL), FileName: msg.FileName, FileSize: msg.FileSize, MimeType: msg.MimeType,
 		Sender: &dto.SenderDTO{
 			ID:   msg.SenderID.String(),
 			Name: msg.Sender.Name,
@@ -42,7 +48,9 @@ func ToDMMessageResponse(msg *models.Message, currentUser uuid.UUID) dto.Message
 func ToChannelMessageResponse(msg *models.Message, currentUser uuid.UUID) dto.MessageResponse {
 	isMine := msg.SenderID == currentUser
 	content := ""
-	if msg.Content != nil {
+	if msg.DeletedAt != nil {
+		content = "This message was deleted"
+	} else if msg.Content != nil {
 		content = *msg.Content
 	}
 	fileURL, previewURL := "", ""
@@ -51,12 +59,16 @@ func ToChannelMessageResponse(msg *models.Message, currentUser uuid.UUID) dto.Me
 		previewURL = "/api/files/" + msg.ID.String() + "/preview"
 	}
 	return dto.MessageResponse{
-		ID:        msg.ID.String(),
-		Type:      "channel",
-		Content:   content,
-		CreatedAt: msg.CreatedAt,
-		IsMine:    &isMine,
-		FileURL:   optionalString(fileURL), FilePreviewURL: optionalString(previewURL), FileName: msg.FileName, FileSize: msg.FileSize, MimeType: msg.MimeType,
+		ID:               msg.ID.String(),
+		Type:             "channel",
+		Content:          content,
+		CreatedAt:        msg.CreatedAt,
+		ReplyToID:        msg.ReplyToID,
+		EditedAt:         msg.EditedAt,
+		DeletedAt:        msg.DeletedAt,
+		RemovalRequested: isMine && msg.RemovalRequestedAt != nil,
+		IsMine:           &isMine,
+		FileURL:          optionalString(fileURL), FilePreviewURL: optionalString(previewURL), FileName: msg.FileName, FileSize: msg.FileSize, MimeType: msg.MimeType,
 		Sender: &dto.SenderDTO{
 			ID:   msg.SenderID.String(),
 			Name: msg.Sender.Name,

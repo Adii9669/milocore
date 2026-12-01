@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
+	"gorm.io/gorm"
 )
 
 var upgrader = websocket.Upgrader{
@@ -31,6 +32,7 @@ func ServeWS(
 	hub *Hub,
 	messageservice services.MessageService,
 	membership ChannelMembership,
+	database *gorm.DB,
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
@@ -53,6 +55,7 @@ func ServeWS(
 	//create the client
 	client := NewClient(conn, userID, hub, ctx, cancel, messageservice)
 	client.membership = membership
+	client.database = database
 
 	//register the client in the hub
 	hub.register <- client

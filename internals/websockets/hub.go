@@ -58,7 +58,19 @@ func NewHub() *Hub {
 
 // PublishMessage routes a message created outside the websocket handler, such as
 // an uploaded attachment, through the same live delivery path.
-func (h *Hub) PublishMessage(message events.MessageEvent)               { h.route <- message }
+func (h *Hub) PublishMessage(message events.MessageEvent) { h.route <- message }
+func (h *Hub) PublishRemovalRequest(messageID, channelID, senderID uuid.UUID) {
+	payload, _ := json.Marshal(WSEvent{
+		Event: "message.removal_requested",
+		Data:  map[string]uuid.UUID{"messageId": messageID, "channelId": channelID, "senderId": senderID},
+	})
+	h.roomAction <- func() {
+		for client := range h.users[senderID] {
+			h.sendToClient(client, payload)
+		}
+	}
+}
+
 func (h *Hub) PublishMessageDeletion(event events.MessageDeletionEvent) { h.deletion <- event }
 func (h *Hub) PublishPlanEvent(event events.PlanEvent) {
 	if h == nil || h.planEvent == nil {
@@ -100,7 +112,7 @@ func (h *Hub) Run() {
 			action()
 		case msg := <-h.route:
 			h.handleRouteMessage(msg)
-			if h.push != nil {
+			if h.push != nil && msg.EventType != events.MessageEdited {
 				h.push.Message(msg)
 			}
 		case event := <-h.deletion:

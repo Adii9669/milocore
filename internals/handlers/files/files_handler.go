@@ -1,6 +1,7 @@
 package files
 
 import (
+	"chat-server/internals/config"
 	"chat-server/internals/db/models"
 	"chat-server/internals/middleware"
 	"chat-server/internals/services"
@@ -11,9 +12,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
+	"mime"
 	"mime/multipart"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -91,6 +95,10 @@ func (h *FileHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = h.storage.DeleteObject(cleanupCtx, objectKey)
+		if config.MessageActionsEnabled() && errors.Is(err, services.ErrReplyUnavailable) {
+			http.Error(w, "Original message is unavailable.", http.StatusConflict)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -101,7 +109,7 @@ func (h *FileHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	isMine := true
 	response := dto.MessageResponse{
 		ID: event.ID.String(), Type: event.Type, Content: event.Content,
-		CreatedAt: event.CreatedAt, IsMine: &isMine,
+		CreatedAt: event.CreatedAt, IsMine: &isMine, ReplyToID: event.ReplyToID,
 		Sender:  &dto.SenderDTO{ID: event.SenderID.String(), Name: event.SenderName},
 		FileURL: event.FileURL, FilePreviewURL: event.FilePreviewURL, FileName: event.FileName, FileSize: event.FileSize, MimeType: event.MimeType,
 	}
@@ -123,6 +131,13 @@ func parseTarget(r *http.Request, file multipart.File) (parsedTarget, error) {
 	targetType := r.FormValue("type")
 	caption := r.FormValue("caption")
 	target := services.IncomingMessage{Type: targetType, Content: caption}
+	if reply := r.FormValue("replyToId"); reply != "" {
+		id, err := uuid.Parse(reply)
+		if err != nil {
+			return parsedTarget{}, errors.New("invalid reply target")
+		}
+		target.ReplyToID = &id
+	}
 	switch targetType {
 	case "dm":
 		id, err := uuid.Parse(r.FormValue("receiverId"))
@@ -160,12 +175,33 @@ func (h *FileHandler) Download(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	if r.URL.Query().Get("stream") == "1" {
+		h.streamDownload(w, r, message)
+		return
+	}
 	url, err := h.storage.PresignedGetObject(r.Context(), *message.ObjectKey, dereference(message.FileName), "attachment", 5*time.Minute)
 	if err != nil {
 		http.Error(w, "failed to prepare download", http.StatusBadGateway)
 		return
 	}
 	http.Redirect(w, r, url, http.StatusTemporaryRedirect)
+}
+
+func (h *FileHandler) streamDownload(w http.ResponseWriter, r *http.Request, message *models.Message) {
+	object, size, err := h.storage.Open(r.Context(), *message.ObjectKey)
+	if err != nil {
+		http.Error(w, "failed to open attachment", http.StatusBadGateway)
+		return
+	}
+	defer object.Close()
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": dereference(message.FileName)}))
+	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+	w.Header().Set("Cache-Control", "private, no-store")
+	if _, err := io.Copy(w, object); err != nil && r.Context().Err() == nil {
+		log.Printf("stream attachment %s: %v", message.ID, err)
+	}
 }
 
 func dereference(value *string) string {

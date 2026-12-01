@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // ErrChannelAccessDenied is returned when a user asks for history from a
@@ -59,6 +60,11 @@ type MessageDeletionRepository interface {
 	DeleteMessage(context.Context, uuid.UUID) error
 	GetDmMessageHistoryForUser(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, int, *HistoryCursor) ([]models.Message, error)
 	GetChannelMessageHistoryForUser(context.Context, uuid.UUID, uuid.UUID, int, *HistoryCursor) ([]models.Message, error)
+}
+
+type MessageTombstoneRepository interface {
+	HideMessageOnce(ctx context.Context, messageID, userID uuid.UUID) (bool, error)
+	RemoveMessageContent(ctx context.Context, messageID uuid.UUID) (*models.Message, *string, bool, error)
 }
 
 type messageRepository struct {
@@ -189,6 +195,55 @@ func (r *messageRepository) MarkRead(ctx context.Context, userID, otherUserID uu
 func (r *messageRepository) HideMessageForUser(ctx context.Context, messageID, userID uuid.UUID) error {
 	hidden := models.MessageUserDeletion{MessageID: messageID, UserID: userID}
 	return r.db.WithContext(ctx).FirstOrCreate(&hidden, hidden).Error
+}
+
+func (r *messageRepository) HideMessageOnce(ctx context.Context, messageID, userID uuid.UUID) (bool, error) {
+	record := models.MessageUserDeletion{MessageID: messageID, UserID: userID}
+	result := r.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&record)
+	return result.RowsAffected != 0, result.Error
+}
+
+func (r *messageRepository) RemoveMessageContent(ctx context.Context, messageID uuid.UUID) (*models.Message, *string, bool, error) {
+	var message models.Message
+	var unusedKey *string
+	var removed bool
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&message, "id = ?", messageID).Error; err != nil {
+			return err
+		}
+		if message.DeletedAt != nil {
+			return nil
+		}
+		key := message.ObjectKey
+		if key != nil {
+			// Serialize cleanup for messages sharing a storage object.
+			if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", *key).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Model(&message).Clauses(clause.Returning{}).Updates(map[string]any{
+			"content": nil, "object_key": nil, "file_url": nil, "file_name": nil, "file_size": nil,
+			"mime_type": nil, "reply_to_id": nil, "edited_at": nil, "removal_requested_at": nil,
+			"deleted_at": gorm.Expr("clock_timestamp()"), "read": true, "delivered": true,
+		}).Error; err != nil {
+			return err
+		}
+		if key != nil {
+			var references int64
+			if err := tx.Model(&models.Message{}).Where("object_key = ?", *key).Count(&references).Error; err != nil {
+				return err
+			}
+			if references == 0 {
+				unusedKey = key
+			}
+		}
+		if err := tx.Where("message_id = ?", messageID).Delete(&models.ChatPollVote{}).Error; err != nil {
+			return err
+		}
+		removed = true
+		return nil
+	})
+	return &message, unusedKey, removed, err
 }
 
 func (r *messageRepository) IsMessageHiddenForUser(ctx context.Context, messageID, userID uuid.UUID) (bool, error) {

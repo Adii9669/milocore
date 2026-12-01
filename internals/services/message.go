@@ -1,6 +1,7 @@
 package services
 
 import (
+	"chat-server/internals/config"
 	"chat-server/internals/db/models"
 	"chat-server/internals/events"
 	"chat-server/internals/repository"
@@ -9,7 +10,10 @@ import (
 	"log"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
+
+var ErrReplyUnavailable = errors.New("reply target not found")
 
 type AttachmentInput struct {
 	ObjectKey string
@@ -23,6 +27,7 @@ type IncomingMessage struct {
 	Content    string     `json:"content"`
 	ChannelID  *uuid.UUID `json:"channelId"`
 	ReceiverID *uuid.UUID `json:"receiverId"`
+	ReplyToID  *uuid.UUID `json:"replyToId,omitempty"`
 }
 
 type MessageService interface {
@@ -99,6 +104,11 @@ func (s *messageService) HandleIncomingMessage(
 
 	//check the userID exist or not ?
 
+	replyAuthor, err := s.replyAuthor(ctx, senderID, payload)
+	if err != nil {
+		return events.MessageEvent{}, err
+	}
+
 	//checking the senderID
 	sender, err := s.userRepo.FindByID(ctx, senderID)
 	if err != nil {
@@ -128,6 +138,7 @@ func (s *messageService) HandleIncomingMessage(
 			SenderID:   senderID,
 			ReceiverID: payload.ReceiverID,
 			Content:    &payload.Content,
+			ReplyToID:  payload.ReplyToID,
 		}
 
 		//this is the mapper converting the database models into the dto for sending back the response
@@ -139,14 +150,16 @@ func (s *messageService) HandleIncomingMessage(
 		}
 		// resp := mapper.ToDMMessageResponse(msg, senderID)
 		events := events.MessageEvent{
-			ID:         msg.ID,
-			Type:       "dm",
-			Content:    *msg.Content,
-			CreatedAt:  msg.CreatedAt,
-			SenderID:   sender.ID,
-			SenderName: sender.Name,
-			ReceiverID: payload.ReceiverID,
-			ChannelID:  nil,
+			ID:            msg.ID,
+			Type:          "dm",
+			Content:       *msg.Content,
+			CreatedAt:     msg.CreatedAt,
+			ReplyToID:     msg.ReplyToID,
+			ReplyAuthorID: replyAuthor,
+			SenderID:      sender.ID,
+			SenderName:    sender.Name,
+			ReceiverID:    payload.ReceiverID,
+			ChannelID:     nil,
 		}
 
 		// return &MessageResult{
@@ -186,6 +199,7 @@ func (s *messageService) HandleIncomingMessage(
 		ChannelID: payload.ChannelID,
 		SenderID:  senderID,
 		Content:   &payload.Content,
+		ReplyToID: payload.ReplyToID,
 	}
 
 	if err := s.messageRepo.SaveMessage(ctx, msg); err != nil {
@@ -193,14 +207,16 @@ func (s *messageService) HandleIncomingMessage(
 	}
 	msg.Sender = *sender
 	events := events.MessageEvent{
-		ID:         msg.ID,
-		Type:       "dm",
-		Content:    *msg.Content,
-		CreatedAt:  msg.CreatedAt,
-		SenderID:   sender.ID,
-		SenderName: sender.Name,
-		ReceiverID: nil,
-		ChannelID:  payload.ChannelID,
+		ID:            msg.ID,
+		Type:          "dm",
+		Content:       *msg.Content,
+		CreatedAt:     msg.CreatedAt,
+		ReplyToID:     msg.ReplyToID,
+		ReplyAuthorID: replyAuthor,
+		SenderID:      sender.ID,
+		SenderName:    sender.Name,
+		ReceiverID:    nil,
+		ChannelID:     payload.ChannelID,
 	}
 
 	return events, nil
@@ -211,6 +227,47 @@ func (s *messageService) HandleIncomingMessage(
 	// 	ReceiverID: nil,
 	// 	ChannelID:     payload.ChannelID,
 	// }, nil
+}
+
+func (s *messageService) replyAuthor(ctx context.Context, senderID uuid.UUID, payload IncomingMessage) (uuid.UUID, error) {
+	if payload.ReplyToID == nil {
+		return uuid.Nil, nil
+	}
+	target, err := s.messageRepo.FindMessageByID(ctx, *payload.ReplyToID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return uuid.Nil, ErrReplyUnavailable
+	}
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if !sameReplyConversation(target, senderID, payload) || target.DeletedAt != nil {
+		return uuid.Nil, ErrReplyUnavailable
+	}
+	if store, ok := s.messageRepo.(repository.MessageDeletionRepository); ok {
+		hidden, err := store.IsMessageHiddenForUser(ctx, target.ID, senderID)
+		if err != nil {
+			return uuid.Nil, err
+		}
+		if hidden {
+			return uuid.Nil, ErrReplyUnavailable
+		}
+	}
+	return target.SenderID, nil
+}
+
+func sameReplyConversation(target *models.Message, sender uuid.UUID, reply IncomingMessage) bool {
+	if target == nil {
+		return false
+	}
+	if reply.ChannelID != nil {
+		return target.ChannelID != nil && *target.ChannelID == *reply.ChannelID
+	}
+	if reply.ReceiverID == nil || target.ReceiverID == nil || target.ChannelID != nil {
+		return false
+	}
+	peer := *reply.ReceiverID
+	return (target.SenderID == sender && *target.ReceiverID == peer) ||
+		(target.SenderID == peer && *target.ReceiverID == sender)
 }
 
 func (s *messageService) CreateAttachmentMessage(ctx context.Context, senderID uuid.UUID, target IncomingMessage, file AttachmentInput) (events.MessageEvent, error) {
@@ -227,13 +284,18 @@ func (s *messageService) CreateAttachmentMessage(ctx context.Context, senderID u
 		return events.MessageEvent{}, errors.New("invalid attachment metadata")
 	}
 
+	replyAuthor, err := s.replyAuthor(ctx, senderID, target)
+	if err != nil {
+		return events.MessageEvent{}, err
+	}
+
 	sender, err := s.userRepo.FindByID(ctx, senderID)
 	if err != nil {
 		return events.MessageEvent{}, err
 	}
 	message := &models.Message{
 		ID: uuid.New(), Type: models.MessageTypeFile, SenderID: senderID,
-		ReceiverID: target.ReceiverID, ChannelID: target.ChannelID,
+		ReceiverID: target.ReceiverID, ChannelID: target.ChannelID, ReplyToID: target.ReplyToID,
 		Content: &target.Content, ObjectKey: &file.ObjectKey,
 		FileName: &file.FileName, FileSize: &file.FileSize, MimeType: &file.MimeType,
 	}
@@ -268,7 +330,7 @@ func (s *messageService) CreateAttachmentMessage(ctx context.Context, senderID u
 		return events.MessageEvent{}, err
 	}
 	return events.MessageEvent{
-		ID: message.ID, Type: target.Type, Content: target.Content, CreatedAt: message.CreatedAt,
+		ID: message.ID, Type: target.Type, Content: target.Content, CreatedAt: message.CreatedAt, ReplyToID: message.ReplyToID, ReplyAuthorID: replyAuthor,
 		SenderID: sender.ID, SenderName: sender.Name, ReceiverID: target.ReceiverID, ChannelID: target.ChannelID,
 		FileURL:        stringPtr("/api/files/" + message.ID.String() + "/download"),
 		FilePreviewURL: stringPtr("/api/files/" + message.ID.String() + "/preview"),
@@ -342,7 +404,18 @@ func (s *messageService) DeleteMessage(ctx context.Context, requesterID, message
 	if !ok {
 		return events.MessageDeletionEvent{}, nil, errors.New("message deletion is unavailable")
 	}
+	event := events.MessageDeletionEvent{MessageID: message.ID, SenderID: message.SenderID, ReceiverID: message.ReceiverID, ChannelID: message.ChannelID}
 	if scope == "me" {
+		if config.MessageActionsEnabled() {
+			if store, ok := s.messageRepo.(repository.MessageTombstoneRepository); ok {
+				hidden, err := store.HideMessageOnce(ctx, messageID, requesterID)
+				if err != nil || !hidden {
+					return events.MessageDeletionEvent{}, nil, err
+				}
+				event.HiddenFor = &requesterID
+				return event, nil, nil
+			}
+		}
 		if err := deletionStore.HideMessageForUser(ctx, messageID, requesterID); err != nil {
 			return events.MessageDeletionEvent{}, nil, err
 		}
@@ -351,8 +424,21 @@ func (s *messageService) DeleteMessage(ctx context.Context, requesterID, message
 	if message.SenderID != requesterID {
 		return events.MessageDeletionEvent{}, nil, errors.New("only the sender can delete this message for everyone")
 	}
+	if message.DeletedAt != nil {
+		event.DeletedAt, event.Repeated = message.DeletedAt, true
+		return event, nil, nil
+	}
+	if config.MessageActionsEnabled() {
+		if store, ok := s.messageRepo.(repository.MessageTombstoneRepository); ok {
+			removed, key, changed, err := store.RemoveMessageContent(ctx, messageID)
+			if err != nil {
+				return events.MessageDeletionEvent{}, nil, err
+			}
+			event.DeletedAt, event.Repeated = removed.DeletedAt, !changed
+			return event, key, nil
+		}
+	}
 
-	event := events.MessageDeletionEvent{MessageID: message.ID, SenderID: message.SenderID, ReceiverID: message.ReceiverID, ChannelID: message.ChannelID}
 	objectKey := message.ObjectKey
 	if err := deletionStore.DeleteMessage(ctx, messageID); err != nil {
 		return events.MessageDeletionEvent{}, nil, err
@@ -375,7 +461,7 @@ func (s *messageService) RecordDMReceipt(ctx context.Context, messageID, recipie
 	if err != nil {
 		return uuid.Nil, err
 	}
-	if message == nil || message.ChannelID != nil || message.ReceiverID == nil || *message.ReceiverID != recipient {
+	if message == nil || message.DeletedAt != nil || message.ChannelID != nil || message.ReceiverID == nil || *message.ReceiverID != recipient {
 		return uuid.Nil, errors.New("not authorized to record this receipt")
 	}
 	store, ok := s.messageRepo.(interface {

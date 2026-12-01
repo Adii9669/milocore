@@ -21,6 +21,7 @@ type User struct {
 	OTPExpiresAt *time.Time `gorm:"index"`
 	UpdatedAt    time.Time
 	CreatedAt    time.Time
+	LastActiveAt *time.Time `json:"-"`
 
 	//relation
 	Accounts      []Account `gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE"`

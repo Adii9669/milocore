@@ -83,3 +83,30 @@ func TestSendReturnsPersistedMessage(t *testing.T) {
 		t.Fatalf("unexpected send result: %+v", saved)
 	}
 }
+
+type unavailableReplyService struct{ services.MessageService }
+
+func (unavailableReplyService) HandleIncomingMessage(context.Context, uuid.UUID, services.IncomingMessage) (events.MessageEvent, error) {
+	return events.MessageEvent{}, services.ErrReplyUnavailable
+}
+
+func TestUnavailableReplyIsAConflictForEnabledClients(t *testing.T) {
+	old := config.Cfg.Secret.TOKEN
+	config.Cfg.Secret.TOKEN = "unavailable-reply-test"
+	t.Cleanup(func() { config.Cfg.Secret.TOKEN = old })
+	token, err := utils.GenerateAccessToken(uuid.New(), "caller")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := middleware.AuthMiddleware(http.HandlerFunc(NewHandler(unavailableReplyService{}, nil, nil).Send))
+	for flag, want := range map[string]int{"true": http.StatusConflict, "false": http.StatusBadRequest} {
+		t.Setenv("FEATURE_MESSAGE_ACTIONS", flag)
+		r := httptest.NewRequest(http.MethodPost, "/api/messages", strings.NewReader(`{"content":"Reply"}`))
+		r.AddCookie(&http.Cookie{Name: "access_token", Value: token})
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("flag %s returned %d, want %d", flag, w.Code, want)
+		}
+	}
+}
