@@ -34,6 +34,8 @@ type WSMessagePayload struct {
 	EventType      EventType  `json:"event"`
 	Content        string     `json:"content"`
 	CreatedAt      time.Time  `json:"createdAt"`
+	ReplyToID      *uuid.UUID `json:"replyToId,omitempty"`
+	EditedAt       *time.Time `json:"editedAt,omitempty"`
 	Sender         SenderDTO  `json:"sender"`
 	ReceiverID     *uuid.UUID `json:"receiverId,omitempty"`
 	ChannelID      *uuid.UUID `json:"channelId,omitempty"`
@@ -55,6 +57,8 @@ type WSAck struct {
 }
 
 type WSMessageDeletionPayload struct {
+	DeletedAt  *time.Time `json:"deletedAt,omitempty"`
+	HiddenFor  *uuid.UUID `json:"hiddenFor,omitempty"`
 	MessageID  string     `json:"messageId"`
 	SenderID   string     `json:"senderId"`
 	ReceiverID *uuid.UUID `json:"receiverId,omitempty"`

@@ -146,6 +146,12 @@ func SetUpRouter(app *app.App) http.Handler {
 		// Chat
 		r.Get("/conversations", chathistory.ListSummaries(chathistory.SummaryRepository{DB: app.DB}))
 		r.Post("/messages", messageHandler.Send)
+		r.Get("/messages/{messageID}/actions", messages.Actions(app.DB))
+		r.Post("/messages/{messageID}/removal-request", messages.RequestRemoval(app.DB, app.Hub.PublishRemovalRequest))
+		r.Put("/messages/{messageID}", messages.Edit(app.DB, app.Hub))
+		r.Patch("/messages/{messageID}", messages.VersionedEdit(app.DB, app.Hub))
+		r.Get("/messages/{messageID}/poll", messages.ChatPoll(app.DB))
+		r.Put("/messages/{messageID}/poll", messages.ChatPoll(app.DB))
 		r.Delete("/messages/{messageID}", messageHandler.Delete)
 		r.Post("/chats/channel/{channelId}/plans", planHandler.CreateChannelPlan)
 		r.Get("/chats/channel/{channelId}/plans", planHandler.ListChannelPlans)
@@ -169,7 +175,7 @@ func SetUpRouter(app *app.App) http.Handler {
 		// r.Poat
 		// WebSocket
 		r.Get("/ws", func(w http.ResponseWriter, r *http.Request) {
-			websockets.ServeWS(app.Hub, app.MessageService, app.ChannelRepo, w, r)
+			websockets.ServeWS(app.Hub, app.MessageService, app.ChannelRepo, app.DB, w, r)
 		})
 
 		r.Post("/devices/push-token", pushHandler.Register)
@@ -201,7 +207,7 @@ func SetUpRouter(app *app.App) http.Handler {
 			"https://milonext.vercel.app",
 			"https://milonext.onrender.com",
 		}),
-		handlers.AllowedMethods([]string{"GET", "POST", "PUT", "DELETE", "OPTIONS"}),
+		handlers.AllowedMethods([]string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}),
 		handlers.AllowedHeaders([]string{"X-Requested-With", "content-type", "Content-Type", "Authorization"}),
 		handlers.ExposedHeaders([]string{"X-Token-Expired"}),
 		handlers.AllowCredentials(),

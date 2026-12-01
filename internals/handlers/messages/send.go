@@ -1,6 +1,7 @@
 package messages
 
 import (
+	"chat-server/internals/config"
 	"chat-server/internals/middleware"
 	"chat-server/internals/services"
 	"chat-server/internals/transport/dto"
@@ -40,6 +41,10 @@ func (h *Handler) Send(w http.ResponseWriter, r *http.Request) {
 
 	event, err := h.service.HandleIncomingMessage(r.Context(), userID, input)
 	if err != nil {
+		if config.MessageActionsEnabled() && errors.Is(err, services.ErrReplyUnavailable) {
+			http.Error(w, "Original message is unavailable.", http.StatusConflict)
+			return
+		}
 		log.Printf("Save message: %v", err)
 		http.Error(w, "Onechat could not send this message", http.StatusBadRequest)
 		return
@@ -51,7 +56,7 @@ func (h *Handler) Send(w http.ResponseWriter, r *http.Request) {
 	isMine := true
 	message := dto.MessageResponse{
 		ID: event.ID.String(), Type: input.Type, Content: event.Content,
-		CreatedAt: event.CreatedAt, IsMine: &isMine,
+		CreatedAt: event.CreatedAt, IsMine: &isMine, ReplyToID: event.ReplyToID,
 		Sender: &dto.SenderDTO{ID: event.SenderID.String(), Name: event.SenderName},
 	}
 	w.Header().Set("Content-Type", "application/json")

@@ -25,9 +25,13 @@ type Message struct {
 	SenderID   uuid.UUID  `gorm:"type:uuid;not null;idx_sender_created"`
 	ChannelID  *uuid.UUID `gorm:"type:uuid;index:idx_channel_created,priority:1"`
 
-	Content   *string `gorm:"type:text"`
-	Delivered bool    `gorm:"default:false;index"`
-	Read      bool    `gorm:"default:false;index"`
+	ReplyToID          *uuid.UUID `gorm:"type:uuid"`
+	EditedAt           *time.Time
+	DeletedAt          *time.Time
+	RemovalRequestedAt *time.Time
+	Content            *string `gorm:"type:text"`
+	Delivered          bool    `gorm:"default:false;index"`
+	Read               bool    `gorm:"default:false;index"`
 
 	CreatedAt time.Time `gorm:"index:idx_channel_created,priority:2;index:idx_receiver_created,priority:2"`
 	UpdatedAt time.Time

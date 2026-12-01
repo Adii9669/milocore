@@ -72,3 +72,5 @@ func LoadConfig() error {
 }
 
 func GroupInvitesEnabled() bool { return os.Getenv("FEATURE_GROUP_INVITES") == "true" }
+
+func MessageActionsEnabled() bool { return os.Getenv("FEATURE_MESSAGE_ACTIONS") == "true" }

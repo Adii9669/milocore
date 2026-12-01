@@ -54,7 +54,7 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), status)
 		return
 	}
-	if event.MessageID != uuid.Nil {
+	if event.MessageID != uuid.Nil && !event.Repeated {
 		if objectKey != nil && h.storage != nil {
 			cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -65,6 +65,12 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 		if h.hub != nil {
 			h.hub.PublishMessageDeletion(event)
 		}
+	}
+	if r.URL.Query().Get("result") == "1" && event.DeletedAt != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "private, no-store")
+		_ = json.NewEncoder(w).Encode(map[string]any{"deletedAt": event.DeletedAt})
+		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

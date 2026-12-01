@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	"golang.org/x/time/rate"
+	"gorm.io/gorm"
 )
 
 const (
@@ -33,6 +34,7 @@ type Client struct {
 
 	messageService  services.MessageService
 	membership      ChannelMembership
+	database        *gorm.DB
 	messageLimiter  *rate.Limiter
 	typingLimiter   *rate.Limiter
 	readLimiter     *rate.Limiter
@@ -69,8 +71,9 @@ func (c *Client) readPump() {
 	defer func() {
 		// On exit, unregister client and close connection
 		c.cancel()
-		c.hub.unregister <- c
 		c.conn.Close()
+		c.recordLastActive()
+		c.hub.unregister <- c
 	}()
 
 	//this is to check the connection is still alive or not
@@ -97,6 +100,10 @@ func (c *Client) readPump() {
 		}
 
 		switch wsMsg.Type {
+		case "get_presence":
+			if c.presenceLimiter.Allow() {
+				c.sendPresence(wsMsg.ReceiverID)
+			}
 		case "join_channel":
 			if c.presenceLimiter.Allow() {
 				c.changeSubscription(wsMsg.ChannelID, true)

@@ -77,6 +77,19 @@ func (s *MinioStorage) DeleteObject(ctx context.Context, objectName string) erro
 	return s.Delete(ctx, s.Bucket, objectName)
 }
 
+func (s *MinioStorage) Open(ctx context.Context, objectName string) (io.ReadCloser, int64, error) {
+	object, err := s.Client.GetObject(ctx, s.Bucket, objectName, minio.GetObjectOptions{})
+	if err != nil {
+		return nil, 0, err
+	}
+	info, err := object.Stat()
+	if err != nil {
+		object.Close()
+		return nil, 0, err
+	}
+	return object, info.Size, nil
+}
+
 func (s *MinioStorage) PresignedGetObject(ctx context.Context, objectName, filename, disposition string, expiry time.Duration) (string, error) {
 	headerValue := mime.FormatMediaType(disposition, map[string]string{"filename": filename})
 	if headerValue == "" {

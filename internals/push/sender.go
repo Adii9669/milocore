@@ -2,6 +2,7 @@ package push
 
 import (
 	"bytes"
+	"chat-server/internals/config"
 	"chat-server/internals/db/models"
 	"chat-server/internals/events"
 	"context"
@@ -32,11 +33,13 @@ type Sender struct {
 }
 
 type notification struct {
-	kind     string
-	targetID uuid.UUID
-	channel  *uuid.UUID
-	actor    uuid.UUID
-	users    []uuid.UUID
+	kind        string
+	targetID    uuid.UUID
+	channel     *uuid.UUID
+	actor       uuid.UUID
+	users       []uuid.UUID
+	replyAuthor uuid.UUID
+	replySender string
 }
 
 var projectPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
@@ -80,11 +83,18 @@ func NewSender(store *Store, channels channelMembers) (*Sender, error) {
 }
 
 func (s *Sender) Message(message events.MessageEvent) {
-	if message.ChannelID != nil {
-		s.enqueue(notification{kind: "channel", targetID: *message.ChannelID, channel: message.ChannelID, actor: message.SenderID})
-	} else if message.ReceiverID != nil && *message.ReceiverID != message.SenderID {
-		s.enqueue(notification{kind: "dm", targetID: message.SenderID, users: []uuid.UUID{*message.ReceiverID}})
+	n := notification{actor: message.SenderID}
+	if config.MessageActionsEnabled() && message.ReplyAuthorID != uuid.Nil && message.ReplyAuthorID != message.SenderID {
+		n.replyAuthor, n.replySender = message.ReplyAuthorID, message.SenderName
 	}
+	if message.ChannelID != nil {
+		n.kind, n.targetID, n.channel = "channel", *message.ChannelID, message.ChannelID
+	} else if message.ReceiverID != nil && *message.ReceiverID != message.SenderID {
+		n.kind, n.targetID, n.users = "dm", message.SenderID, []uuid.UUID{*message.ReceiverID}
+	} else {
+		return
+	}
+	s.enqueue(n)
 }
 
 func (s *Sender) Plan(plan events.PlanEvent) {
@@ -124,7 +134,7 @@ func (s *Sender) deliver(ctx context.Context, n notification) {
 			return
 		}
 		for _, member := range members {
-			if member.UserID != n.actor {
+			if member.UserID != n.actor && (n.replyAuthor == uuid.Nil || member.MutedTil == nil || !member.MutedTil.After(time.Now())) {
 				users = append(users, member.UserID)
 			}
 		}
@@ -148,6 +158,9 @@ func (s *Sender) deliver(ctx context.Context, n notification) {
 func (s *Sender) send(ctx context.Context, n notification, device models.PushDevice) {
 	data := map[string]string{
 		"kind": n.kind, "accountId": device.UserID.String(), "targetId": n.targetID.String(),
+	}
+	if n.replyAuthor == device.UserID && n.replySender != "" {
+		data["replySender"] = n.replySender
 	}
 	payload, _ := json.Marshal(map[string]any{
 		"message": map[string]any{

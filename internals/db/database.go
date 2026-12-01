@@ -47,6 +47,7 @@ func ConnectToDB() *gorm.DB {
 			&models.Channel{},
 			&models.Message{},
 			&models.MessageUserDeletion{},
+			&models.ChatPollVote{},
 			&models.Plan{},
 			&models.PlanParticipant{},
 			&models.PlanPoll{},
@@ -66,6 +67,38 @@ func ConnectToDB() *gorm.DB {
 		}
 		return DB
 	}
+	// Presence needs this column before the server accepts WebSocket connections.
+	if !DB.Migrator().HasColumn(&models.User{}, "LastActiveAt") {
+		if err := DB.Exec("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_active_at timestamptz").Error; err != nil {
+			log.Fatalf("Adding users.last_active_at: %v", err)
+		}
+	}
+
+	if !DB.Migrator().HasTable(&models.ChatPollVote{}) {
+		if err := DB.Exec(`
+			CREATE TABLE IF NOT EXISTS chat_poll_votes (
+				message_id uuid CONSTRAINT fk_chat_poll_votes_message REFERENCES messages(id) ON DELETE CASCADE,
+				user_id uuid CONSTRAINT fk_chat_poll_votes_user REFERENCES users(id) ON DELETE CASCADE,
+				choices text NOT NULL,
+				PRIMARY KEY (message_id, user_id)
+			)`).Error; err != nil {
+			log.Fatalf("Creating chat poll votes: %v", err)
+		}
+	}
+
+	for _, column := range []struct{ field, definition string }{
+		{"ReplyToID", "reply_to_id uuid"},
+		{"EditedAt", "edited_at timestamptz"},
+		{"DeletedAt", "deleted_at timestamptz"},
+		{"RemovalRequestedAt", "removal_requested_at timestamptz"},
+	} {
+		if !DB.Migrator().HasColumn(&models.Message{}, column.field) {
+			if err := DB.Exec("ALTER TABLE messages ADD COLUMN IF NOT EXISTS " + column.definition).Error; err != nil {
+				log.Fatalf("Adding message column %s: %v", column.field, err)
+			}
+		}
+	}
+
 	// runMig := false
 
 	// if runMig {

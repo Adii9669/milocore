@@ -42,13 +42,19 @@ func seralizeMessageEvent(msg events.MessageEvent) ([]byte, error) {
 		return nil, fmt.Errorf("invalid message result")
 	}
 	//creating the Event of the message
+	kind := EventMessage
+	if msg.EventType == events.MessageEdited {
+		kind = string(events.MessageEdited)
+	}
 	event := WSEvent{
-		Event: EventMessage,
+		Event: kind,
 		Data: WSMessagePayload{
 			ID:        msg.ID.String(),
 			Type:      msg.Type,
 			Content:   msg.Content,
 			CreatedAt: msg.CreatedAt,
+			ReplyToID: msg.ReplyToID,
+			EditedAt:  msg.EditedAt,
 			Sender: SenderDTO{
 				ID:   msg.SenderID.String(),
 				Name: msg.SenderName,
@@ -112,9 +118,16 @@ func (h *Hub) routeChannelMessage(payload []byte, msg events.MessageEvent) {
 func (h *Hub) handleRouteMessageDeletion(event events.MessageDeletionEvent) {
 	payload, err := json.Marshal(WSEvent{Event: string(MessageDeleted), Data: WSMessageDeletionPayload{
 		MessageID: event.MessageID.String(), SenderID: event.SenderID.String(), ReceiverID: event.ReceiverID, ChannelID: event.ChannelID,
+		DeletedAt: event.DeletedAt, HiddenFor: event.HiddenFor,
 	}})
 	if err != nil {
 		log.Print("ws marshal failed error:", err)
+		return
+	}
+	if event.HiddenFor != nil {
+		for client := range h.users[*event.HiddenFor] {
+			h.sendToClient(client, payload)
+		}
 		return
 	}
 	if event.ChannelID != nil {
